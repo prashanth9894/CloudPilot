@@ -1,0 +1,22 @@
+# Only use with scripts/test-rehearsals.ps1 in a disposable Compose project.
+services:
+  api:
+    ports: !reset []
+    command: [uvicorn, browser_fixture:app, --host, "0.0.0.0", --port, "8000", --no-access-log]
+    volumes:
+      - ./apps/api/tests/browser_fixture.py:/srv/api/browser_fixture.py:ro
+    environment: !override
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      WEB_ORIGIN: http://127.0.0.1:3310
+      GOOGLE_CLIENT_ID: browser-fixture
+      GOOGLE_CLIENT_SECRET: browser-test-only
+      FIXTURE_PROJECT: ${COMPOSE_PROJECT_NAME}
+  web:
+    ports: !override ["127.0.0.1:3310:3000"]
+  db:
+    volumes: !override []
+    tmpfs: [/var/lib/postgresql/data]
+  redis:
+    volumes: !override []
+    tmpfs: [/data]
+

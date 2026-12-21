@@ -1,0 +1,13 @@
+**
+!apps/
+!apps/api/
+!apps/api/**
+!apps/worker/
+!apps/worker/**
+!apps/builder/
+!apps/builder/builder.py
+apps/api/.venv
+**/.*cache*
+**/__pycache__
+**/.env*
+**/.coverage*

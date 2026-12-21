@@ -1,0 +1,151 @@
+name: cloudpilot
+
+x-api: &api
+  build:
+    context: .
+    dockerfile: infrastructure/docker/api.Dockerfile
+    target: runtime
+  environment: &database
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run scripts/setup.ps1}
+  init: true
+  security_opt: [no-new-privileges:true]
+
+x-postgres: &postgres
+  image: postgres:16
+  environment:
+    <<: *database
+    POSTGRES_USER: cloudpilot
+    POSTGRES_DB: cloudpilot
+  healthcheck:
+    test: ["CMD", "pg_isready", "-U", "cloudpilot", "-d", "cloudpilot", "-h", "127.0.0.1"]
+    interval: 3s
+    timeout: 3s
+    retries: 20
+
+services:
+  db:
+    <<: *postgres
+    volumes: [pgdata:/var/lib/postgresql/data]
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  migrate:
+    <<: *api
+    command: [alembic, upgrade, head]
+    depends_on:
+      db: {condition: service_healthy}
+  api:
+    <<: *api
+    environment:
+      <<: *database
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://127.0.0.1:${WEB_PORT:-3100}}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:-}
+      GITHUB_APP_ID: ${GITHUB_APP_ID:-}
+      GITHUB_PRIVATE_KEY: ${GITHUB_PRIVATE_KEY:-}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      BUILDER_URL: ${BUILDER_URL:-}
+      BUILDER_TOKEN: ${BUILDER_TOKEN:-}
+      VARIABLE_KEY: ${VARIABLE_KEY:-}
+    ports: ["127.0.0.1:${API_PORT:-8100}:8000"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/ready', timeout=6)"]
+      interval: 10s
+      timeout: 8s
+      retries: 6
+      start_period: 10s
+  worker:
+    <<: *api
+    working_dir: /srv/worker
+    environment:
+      <<: *database
+      PYTHONPATH: /srv/api
+      REDIS_URL: redis://redis:6379/0
+    command: [celery, -A, "worker:app", worker, "-B", "--schedule=/tmp/beat", "--loglevel=INFO", "--concurrency=2"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A worker:app inspect ping -d celery@$$HOSTNAME --timeout=4 | grep -q pong"]
+      interval: 30s
+      timeout: 10s
+      retries: 4
+      start_period: 10s
+  web:
+    build: apps/web
+    init: true
+    environment:
+      API_ORIGIN: http://api:8000
+    ports: ["127.0.0.1:${WEB_PORT:-3100}:3000"]
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r => process.exit(r.ok ? 0 : 1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+  test-db:
+    <<: *postgres
+    profiles: [test]
+    tmpfs: [/var/lib/postgresql/data]
+  tests:
+    <<: *api
+    profiles: [test]
+    build:
+      context: .
+      dockerfile: infrastructure/docker/api.Dockerfile
+      target: tests
+    environment:
+      <<: *database
+      POSTGRES_HOST: test-db
+      REDIS_URL: redis://redis:6379/15
+      RUN_INTEGRATION: "1"
+      COVERAGE_FILE: /tmp/.coverage
+    depends_on:
+      test-db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    command:
+      - sh
+      - -ec
+      - |
+        test "$$POSTGRES_HOST" = test-db
+        alembic upgrade head
+        alembic check
+        alembic downgrade base
+        python -m tests.verify_backfill
+        alembic upgrade head
+        python -m pytest --cov=cloudpilot --cov-fail-under=85 -o cache_dir=/tmp/pytest
+  builder:
+    profiles: [builder]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    mem_limit: 768m
+    pids_limit: 128
+    cpus: 1.0
+    build:
+      context: .
+      dockerfile: apps/builder/Dockerfile
+    init: true
+    environment:
+      BUILDER_TOKEN: ${BUILDER_TOKEN:-}
+      BUILDER_PREVIEW_HOST: 127.0.0.1
+    ports: ["127.0.0.1:8090:8090"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8090/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+volumes:
+  pgdata:
+  redisdata:
