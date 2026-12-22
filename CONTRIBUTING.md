@@ -8,3 +8,7 @@ Read [AGENTS.md](AGENTS.md) and [project status](docs/PROJECT_STATUS.md). Choose
 - Commit migration code and lock changes with the feature. Never edit an applied migration. Never add secrets, generated environments or cloud state to Git.
 - Run the [test matrix](docs/development/testing.md). Include reproducible results, screenshots for UI changes and any gaps in the review. Update the handbook, progress tracker and changelog.
 - Deployment is a distinct approval step. CI checks do not publish artifacts or provision infrastructure.
+
+## Getting started
+
+Follow the [Windows setup](docs/development/windows.md) and [test strategy](docs/development/testing.md). Start with a reproducible documentation or test improvement; discuss larger changes in an issue before implementation. Use a topic branch and open a pull request with evidence. Report security issues using [SECURITY.md](SECURITY.md). Follow [community standards](CODE_OF_CONDUCT.md). Licensing remains pending maintainer review; do not assume redistribution rights or submit third-party code without permission.
