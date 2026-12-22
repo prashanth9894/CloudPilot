@@ -1,5 +1,9 @@
 # CloudPilot project status
 
+## Community readiness review — 2026-12-22
+
+Documentation-only review: README preview boundaries clarified, community and reporting guides and contribution templates added. See [public roadmap](community-roadmap.md) for outstanding gates and CI recommendations. Historical verification entries below remain historical; the repository now has a GitHub remote. No runtime tests were rerun for this review. License, live provider verification, customer build isolation and production release remain pending. Next: maintainer review of the documentation PR and license decision.
+
 Updated 2026-12-21 · Local preview 0.4.0 development · Deployment rehearsals
 
 ## Resume here
